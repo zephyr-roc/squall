@@ -1,3 +1,4 @@
+import { providers, singRoute } from './sets/providers.js'
 import { stringify } from 'yaml'
 import { z } from 'zod'
 import { toSing, hash } from './nodes.js'
@@ -43,7 +44,8 @@ export const profileInput = z.object({
     .min(1)
     .max(24),
 })
-export const refs = (p) => Array.from(new Set(p.groups.flatMap((g) => g.picks.map((k) => k.id))))
+export const refs = (p) =>
+  Array.from(new Set([...p.groups.flatMap((g) => g.picks.map((k) => k.id)), ...(p.setIds || [])]))
 const testUrl = 'https://www.gstatic.com/generate_204'
 const reserved = [
   'DIRECT',
@@ -56,7 +58,9 @@ const reserved = [
   'PROXY-RESERVED',
 ]
 
-export function compose(p, sources, format) {
+export function compose(p, sources, format, context = {}) {
+  const { minor = 13 } = context
+  const remote = providers(p, sources, format, context)
   const names = p.groups.map((g) => g.name)
   const used = new Set(reserved)
   for (const name of names) {
@@ -119,6 +123,7 @@ export function compose(p, sources, format) {
               proxies: g.members,
               ...(g.mode === 'url-test' ? { url: testUrl, interval: 300, tolerance: 50 } : {}),
             })),
+            ...remote.providers,
             rules: rules.clash,
           }
     output = stringify(doc, { lineWidth: 0 })
@@ -128,7 +133,12 @@ export function compose(p, sources, format) {
     output = JSON.stringify(
       {
         log: { level: 'info' },
-        dns: { servers: [{ type: 'local', tag: 'local-dns' }] },
+        ...remote.clients,
+        dns: {
+          servers: [
+            minor >= 12 ? { type: 'local', tag: 'local-dns' } : { tag: 'local-dns', address: 'local' },
+          ],
+        },
         inbounds: [{ type: 'mixed', listen: '127.0.0.1', listen_port: 7890 }],
         outbounds: [
           ...groups.map((g) => ({
@@ -139,8 +149,16 @@ export function compose(p, sources, format) {
           })),
           ...nodes.map(toSing),
           { type: 'direct', tag: 'DIRECT' },
+          ...(minor < 11 && rules.sing.some((r) => r.action === 'reject')
+            ? [{ type: 'block', tag: 'REJECT' }]
+            : []),
         ],
-        route: { default_domain_resolver: 'local-dns', rules: rules.sing, final: p.fallback },
+        route: {
+          ...remote.sets,
+          ...(minor >= 12 ? { default_domain_resolver: 'local-dns' } : {}),
+          rules: singRoute(rules.sing, minor),
+          final: p.fallback,
+        },
       },
       null,
       2

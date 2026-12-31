@@ -28,7 +28,7 @@ createServer(async (req, res) => {
     if (!['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host))
       return res.writeHead(403).end()
     const url = new URL(req.url, 'http://' + req.headers.host)
-    if (/^\/(sub|api)\//.test(url.pathname)) {
+    if (/^\/(sub|api|rules)\//.test(url.pathname)) {
       const request = new Request(url, {
         method: req.method,
         headers: req.headers,

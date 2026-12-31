@@ -1,11 +1,13 @@
 {
   "name": "squall",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "private": true,
   "description": "Self-hosted subscription composer on EdgeOne Makers",
   "license": "MIT",
-  "engines": { "node": ">=20.12" },
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "build": "node scripts/build.js",
     "dev": "node scripts/dev.js",
@@ -13,6 +15,8 @@
   },
   "dependencies": {
     "@edgeone/makers-pg": "0.0.2",
+    "@hpcc-js/wasm-zstd": "1.19.2",
+    "ipaddr.js": "2.3.0",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

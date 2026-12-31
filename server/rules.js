@@ -27,7 +27,7 @@ export function parseRules(text, groups, fallback) {
       throw new Problem('规则第 ' + (i + 1) + ' 行 · ' + msg)
     }
     const type = op.toUpperCase()
-    const key = mapping.get(type)
+    const key = type === 'RULE-SET' ? 'rule_set' : mapping.get(type)
     if (!key) fail(type === 'MATCH' ? '请用默认策略设置兜底' : '暂不支持此规则类型')
     if (
       !arg ||

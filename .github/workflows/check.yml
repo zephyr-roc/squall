@@ -52,3 +52,41 @@ jobs:
       - name: Check sing-box JSON
         if: success() || failure()
         run: '"$RUNNER_TEMP/sing-box" check -c "$RUNNER_TEMP/singbox.json"'
+      - name: Exchange MRS with Mihomo
+        run: node tests/interop.js "$RUNNER_TEMP"
+
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.8.14','1.9.7','1.10.7','1.11.15','1.12.12','1.13.12','1.14.0','1.15.0-beta.6']
+    name: sing-box ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Fetch official release
+        working-directory: ${{ runner.temp }}
+        env:
+          V: ${{ matrix.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="sing-box-$V-linux-amd64.tar.gz"
+          digest=$(gh api "repos/SagerNet/sing-box/releases/tags/v$V" --jq ".assets[] | select(.name == \"$asset\") | .digest")
+          curl -fsSL --retry 3 "https://github.com/SagerNet/sing-box/releases/download/v$V/$asset" -o "$asset"
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "${digest#sha256:}  $asset" | sha256sum -c -
+          fi
+          tar xzf "$asset" --strip-components=1 "sing-box-$V-linux-amd64/sing-box"
+          ./sing-box version | head -1
+      - name: Check local and remote configurations and exchange SRS
+        run: node tests/interop.js "$RUNNER_TEMP" "${{ matrix.version }}"

@@ -1,3 +1,6 @@
+import { manageSet, ruleFeed, scheduled } from './sets/service.js'
+import { minorFor } from './sets/srs.js'
+import { setNames } from './sets/providers.js'
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { parseNodes, hash } from './nodes.js'
@@ -83,9 +86,15 @@ async function subscribe(request, url, key, env, rpc, fetcher) {
   const db = store(env, rpc)
   const [p] = await db.read({ digest: hash(key) })
   check(p?.enabled && p.kind === 'profile' && equal(p.token, key), '无效订阅', 404)
-  const entries = await db.read({ ids: refs(p) })
-  const sources = await Promise.all(entries.map((s) => refreshCached(s, db, fetcher, env)))
-  const result = compose(p, sources, formatOf(url, request.headers.get('user-agent')))
+  const entries = await db.read({ ids: refs(p), brief: true })
+  const sources = await Promise.all(
+    entries.map((s) => (s.kind === 'ruleset' ? s : refreshCached(s, db, fetcher, env)))
+  )
+  const ua = request.headers.get('user-agent')
+  const result = compose(p, sources, formatOf(url, ua), {
+    origin: url.origin,
+    minor: minorFor(url.searchParams.get('sb'), ua),
+  })
   const filename = encodeURIComponent(p.name).replace(
     /['()*]/g,
     (c) => '%' + c.charCodeAt(0).toString(16)
@@ -140,9 +149,10 @@ async function admin(request, url, action, env, rpc, fetcher, local) {
   check(Number(time) > Date.now() && sig && equal(sig, sign(time, secret)), '请重新登录', 401)
   const body = await json(request)
   const db = store(env, rpc)
+  if (action.startsWith('set')) return manageSet(action, body, db, fetcher, env)
   switch (action) {
     case 'list':
-      return Response.json({ items: (await db.read()).map(view) })
+      return Response.json({ items: (await db.read({ brief: true })).map(view) })
     case 'source': {
       const src = sourceInput.parse(body)
       const next = await update(src, fetcher, env)
@@ -169,8 +179,24 @@ async function admin(request, url, action, env, rpc, fetcher, local) {
       const p = profileInput.parse(body)
       const ids = refs(p)
       check(ids.length <= 16, '同一方案最多合并 16 个来源')
-      const sources = await db.read({ ids })
-      const result = compose(p, sources, action === 'preview' ? body.format : 'clash')
+      const nodeSources = await db.read({ ids, kind: 'source' })
+      const names = setNames(p.rules)
+      check(names.length <= 32, '每个方案最多引用 32 个规则集')
+      const sets = names.length
+        ? (await db.read({ kind: 'ruleset', brief: true })).filter((s) => names.includes(s.name))
+        : []
+      p.setIds = sets.map((s) => s.id)
+      const sources = [...nodeSources, ...sets]
+      const format =
+        action === 'preview'
+          ? body.format
+          : sets.some((s) => s.behavior === 'sing-only')
+            ? 'singbox'
+            : 'clash'
+      const result = compose(p, sources, format, {
+        origin: url.origin,
+        minor: action === 'preview' ? minorFor(body.sb) : 14,
+      })
       if (action === 'preview') return Response.json(result)
       const previous = p.id ? await db.get(p.id, 'profile') : null
       return Response.json(
@@ -208,11 +234,15 @@ export async function handle(request, env, { rpc, fetcher = download, local = fa
   const [, route, action, extra] = url.pathname.split('/')
   let response
   try {
-    check(!extra && action && ['api', 'sub'].includes(route), '接口不存在', 404)
-    response =
-      route === 'sub'
-        ? await subscribe(request, url, action, env, rpc, fetcher)
-        : await admin(request, url, action, env, rpc, fetcher, local)
+    check(!extra && action && ['api', 'sub', 'rules'].includes(route), '接口不存在', 404)
+    if (route === 'rules') response = await ruleFeed(request, url, action, store(env, rpc), fetcher, env)
+    else if (route === 'api' && action === 'sync')
+      response = await scheduled(request, store(env, rpc), fetcher, env)
+    else
+      response =
+        route === 'sub'
+          ? await subscribe(request, url, action, env, rpc, fetcher)
+          : await admin(request, url, action, env, rpc, fetcher, local)
   } catch (e) {
     let status = e instanceof Problem ? e.status : 500
     let error = e instanceof Problem ? e.message : '服务暂时不可用'
@@ -221,6 +251,7 @@ export async function handle(request, env, { rpc, fetcher = download, local = fa
       error =
         '请检查输入 · ' + e.issues[0].path.join('.') + '（名称不能为空或包含逗号，每个组至少选一个来源）'
     }
+    if (route === 'rules') error = status === 404 ? '无效规则集' : '无法生成此格式或版本的规则集'
     if (route === 'sub')
       error = status === 404 ? '订阅无效或已暂停' : '无法生成此订阅，请联系管理员检查方案和上游'
     response = Response.json({ error }, { status })

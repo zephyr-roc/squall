@@ -77,7 +77,7 @@ function publicLookup(host, opts, cb) {
   })
 }
 
-function fetchOnce(url, ua, signal) {
+function fetchOnce(url, ua, signal, binary) {
   return new Promise((resolve, reject) => {
     const req = get(
       url,
@@ -105,10 +105,10 @@ function fetchOnce(url, ua, signal) {
           let size = 0
           for await (const chunk of stream) {
             size += chunk.length
-            check(size <= MAX_SOURCE, '上游内容大于 2 MiB', 413)
+            check(size <= (binary ? 2 : 1) * MAX_SOURCE, '上游内容过大', 413)
             chunks.push(chunk)
           }
-          resolve({ body: Buffer.concat(chunks).toString('utf8') })
+          resolve({ body: binary ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8') })
         } catch (e) {
           reject(e)
         } finally {
@@ -126,7 +126,7 @@ export async function download(src, env) {
   for (let i = 0; i < 4; i++) {
     const url = safeURL(input, env.SQUALL_ALLOWED_HOSTS)
     try {
-      const { body, redirect } = await fetchOnce(url, src.ua, signal)
+      const { body, redirect } = await fetchOnce(url, src.ua, signal, src.kind === 'ruleset')
       if (!redirect) return body
       input = redirect
     } catch (e) {

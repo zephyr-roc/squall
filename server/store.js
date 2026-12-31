@@ -55,12 +55,14 @@ export function store(env, rpc) {
   }
   async function write(q) {
     const status = await rpc('squall_write', q)
+    check(status !== 'duplicate', '已有同名规则集', 409)
     check(status !== 'in_use', '此来源仍在使用，请先从关联方案中移除', 409)
     check(status !== 'missing', '关联的来源已删除，请刷新页面', 409)
     check(status === 'ok', '内容已变更，请重新加载后再试', 409)
   }
   return {
     read,
+    claim: async () => (await rpc('squall_write', { op: 'claim' })) === 'ok',
     async get(id, kind) {
       const [entry] = await read({ ids: [id] })
       check(entry && (!kind || entry.kind === kind), '记录不存在', 404)
@@ -70,7 +72,10 @@ export function store(env, rpc) {
       const rev = data.rev || 0
       check(Boolean(data.id) === Boolean(rev), '记录版本无效')
       const entry = { ...data, kind, id: data.id || randomUUID(), rev: rev + 1, updated: Date.now() }
+      const brief = kind === 'ruleset' ? { ...entry, input: undefined, rules: undefined } : null
       await write({
+        setKey: brief ? hash(entry.name) : null,
+        summary: brief ? seal(key, brief) : null,
         id: entry.id,
         kind,
         rev,
