@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { compose } from '../server/compose.js'
@@ -87,4 +87,69 @@ if (!version) {
   writeFileSync(path('local.json'), JSON.stringify(config))
   run('sing-box', 'check', '-c', path('local.json'))
   console.log('Verified sing-box ' + version + ', SRS v' + generation(minor))
+}
+
+// Validate the semantic boundary as well as the ability to load a file.
+if (version && minor >= 9) {
+  for (const [name, expected] of [
+    ['example.org', true],
+    ['video.example.org', true],
+    ['badexample.org', false],
+    ['exact.test', true],
+    ['www.exact.test', false],
+    ['children.example.net', false],
+    ['a.children.example.net', true],
+  ]) {
+    const { status, stderr, stdout } = spawnSync(
+      path('sing-box'),
+      ['rule-set', 'match', '--format', 'binary', path('domain.srs'), name],
+      { cwd: dir, encoding: 'utf8' }
+    )
+    assert.equal(status, 0, stderr)
+    assert.equal(/match rules\.\[/.test(stderr + stdout), expected, name)
+  }
+}
+
+if (version) {
+  const rules = [
+    {
+      type: 'logical',
+      mode: 'and',
+      rules: [
+        { network: ['tcp'], port: [443, 8443] },
+        { domain_keyword: ['ads'], invert: true },
+      ],
+    },
+    { source_ip_cidr: ['10.0.0.0/8'], source_port_range: ['5000:6000'] },
+    { query_type: ['A', 'AAAA'] },
+    { package_name: ['org.example.demo'] },
+  ]
+  if (minor >= 10) rules.push({ process_path_regex: ['^/opt/example/'] })
+  if (minor >= 11)
+    rules.push({
+      network_type: ['wifi', 'cellular'],
+      network_is_expensive: true,
+      network_is_constrained: true,
+    })
+  if (minor >= 13)
+    rules.push({
+      network_interface_address: { wifi: ['10.20.0.0/16'] },
+      default_interface_address: ['2001:db8::/32'],
+    })
+  if (minor >= 14) rules.push({ package_name_regex: ['^org[.]example[.]'] })
+  const set = await parseSet(JSON.stringify({ version: generation(minor), rules }))
+  const source = path('advanced.json'),
+    binary = path('advanced.srs')
+  writeFileSync(source, (await exportSet(set, 'singbox', minor)).data)
+  run('sing-box', 'rule-set', 'compile', '--output', path('native.srs'), source)
+  const ref = await parseSet(readFileSync(path('native.srs')))
+  const generated = (await exportSet(set, 'srs', minor)).data
+  writeFileSync(binary, generated)
+  assert.deepEqual((await parseSet(generated)).rules, ref.rules)
+  if (minor >= 11) {
+    run('sing-box', 'rule-set', 'decompile', '--output', path('decoded.json'), binary)
+    run('sing-box', 'rule-set', 'compile', '--output', path('decoded.srs'), path('decoded.json'))
+    assert.deepEqual((await parseSet(readFileSync(path('decoded.srs')))).rules, ref.rules)
+  }
+  console.log('Verified version-specific fields', version)
 }

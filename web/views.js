@@ -1,9 +1,17 @@
+import { sbSelect, setPage } from './sets.js'
 import { $, btn, choices, esc, icon, formats, brand, search, time } from './ui.js'
 import { selected } from './selection.js'
 
 export const kindNames = { remote: '上游订阅', file: '静态文件', manual: '自定义节点' }
 export const kindIcons = { remote: 'cloud', file: 'file', manual: 'code' }
-export const state = { items: [], page: 'profiles', tab: 'groups', draft: null, dirty: false }
+export const state = {
+  items: [],
+  sb: 'auto',
+  page: 'profiles',
+  tab: 'groups',
+  draft: null,
+  dirty: false,
+}
 export const sources = () => state.items.filter((i) => i.kind === 'source')
 export const profiles = () => state.items.filter((i) => i.kind === 'profile')
 export const get = (id) => state.items.find((i) => i.id === id)
@@ -21,16 +29,19 @@ export function login(msg = '') {
       <button class="primary" type="submit">进入 Squall ${icon('arrow')}</button>
     </form></section></div>`
 }
-const titles = { profiles: '订阅方案', sources: '订阅源', nodes: '节点库' }
+const titles = { profiles: '订阅方案', sources: '订阅源', nodes: '节点库', sets: '规则集' }
 export function render() {
   const { page, draft, dirty } = state
   const saved = profiles(),
     all = sources()
   const nodes = all.reduce((n, s) => n + s.nodes.length, 0)
+  const sets = state.items.filter((i) => i.kind === 'ruleset')
   const actions =
-    page === 'profiles'
-      ? btn('new', '新建方案', 'plus', 'primary')
-      : btn('manual', '自定义节点', 'code') + btn('add', '添加来源', 'plus', 'primary')
+    page === 'sets'
+      ? btn('setNew', '添加规则集', 'plus', 'primary')
+      : page === 'profiles'
+        ? btn('new', '新建方案', 'plus', 'primary')
+        : btn('manual', '自定义节点', 'code') + btn('add', '添加来源', 'plus', 'primary')
   $('#root').innerHTML = `<header><div class="wrap header">
     ${brand}
     <nav>${Object.entries(titles)
@@ -38,7 +49,7 @@ export function render() {
         btn(
           'goto',
           k,
-          { profiles: 'stack', sources: 'cloud', nodes: 'nodes' }[v],
+          { profiles: 'stack', sources: 'cloud', nodes: 'nodes', sets: 'rule' }[v],
           v === page ? 'active' : '',
           v
         )
@@ -52,15 +63,17 @@ export function render() {
         <p>${stat(saved.length, '个方案')}<i>·</i>${stat(all.length, '个来源')}<i>·</i>${stat(nodes, '个节点')}</p></div>
         <div class="tools">${actions}</div></div>
       ${
-        !all.length
-          ? welcome()
-          : page === 'sources'
-            ? sourceTable(all)
-            : page === 'nodes'
-              ? nodeTable(all)
-              : !draft
-                ? welcome()
-                : `<div class="workspace">
+        page === 'sets'
+          ? setPage(sets)
+          : !all.length
+            ? welcome()
+            : page === 'sources'
+              ? sourceTable(all)
+              : page === 'nodes'
+                ? nodeTable(all)
+                : !draft
+                  ? welcome()
+                  : `<div class="workspace">
       <aside><h4>我的方案 <span>${saved.length}</span></h4>
       ${!draft.id ? `<button class="profile active">${icon('stack')}<div>新建方案<small>尚未保存</small></div></button>` : ''}
       ${saved
@@ -187,6 +200,7 @@ export function picked(g) {
   }`
 }
 function rules(p) {
+  const sets = state.items.filter((i) => i.kind === 'ruleset' && i.enabled)
   const targets = [...p.groups.map((g) => g.name), 'DIRECT', 'REJECT']
   const types = [
     'DOMAIN-SUFFIX',
@@ -200,6 +214,13 @@ function rules(p) {
     'NETWORK',
   ]
   return `<div class="row intro"><p>按从上到下的顺序匹配，第一条命中的规则生效。</p>${btn('import', '导入规则', 'up')}</div>
+    <div class="bind">${
+      sets.length
+        ? `<select id="bindSet" aria-label="托管规则集">${choices(sets.map((s) => [s.name, s.name]))}</select>
+      <select id="bindTarget" aria-label="规则集目标策略">${choices(targets.map((k) => [k, k]))}</select>
+      ${btn('bind', '引用规则集', 'link')}`
+        : `<small>可单独托管和同步规则集，并在这里引用。</small>${btn('goto', '管理规则集', 'rule', '', 'sets')}`
+    }</div>
     <div class="builder">
       <select id="op" aria-label="规则类型">${choices(types.map((k) => [k, k]))}</select>
       <input id="value" aria-label="匹配值" placeholder="example.org">
@@ -216,7 +237,8 @@ function links(p) {
     ${
       !p.enabled
         ? empty('订阅已暂停，所有格式的链接均已停用。')
-        : [['auto', '自动识别'], ...formats]
+        : `<div class="versionBar">${sbSelect('linkSb', state.sb)}<small>自动识别根据客户端的 User-Agent 选择版本，无法识别时使用 1.13。</small></div>` +
+          [['auto', '自动识别'], ...formats]
             .map(
               ([f, t]) => `<div class="row link">
         <div><h3>${t}</h3><small>${['provider', 'base64', 'uri'].includes(f) ? '仅节点' : '节点、策略组与规则'}</small></div>

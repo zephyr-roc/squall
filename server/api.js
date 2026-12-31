@@ -33,7 +33,7 @@ function sign(time, secret) {
 async function json(request) {
   check(request.headers.get('content-type')?.split(';')[0] === 'application/json', '需要 JSON', 415)
   const raw = await request.text()
-  check(Buffer.byteLength(raw) <= 5 * 1024 * 1024, '请求太大', 413)
+  check(Buffer.byteLength(raw) <= 8 * 1024 * 1024, '请求太大', 413)
   let obj
   try {
     obj = JSON.parse(raw)

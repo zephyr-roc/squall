@@ -1,3 +1,4 @@
+import { sbSelect, setAction, fileChanged, toggleFormat } from './sets.js'
 import { $, $$, btn, choices, close, copy, dialog, esc, formats, notify } from './ui.js'
 import {
   drawNodes,
@@ -38,7 +39,14 @@ async function api(action, data = {}) {
 function signOut() {
   close()
   source = picking = preview = null
-  Object.assign(state, { items: [], draft: null, dirty: false, page: 'profiles', tab: 'groups' })
+  Object.assign(state, {
+    items: [],
+    sb: 'auto',
+    draft: null,
+    dirty: false,
+    page: 'profiles',
+    tab: 'groups',
+  })
   login()
 }
 const allowed = () => !state.dirty || confirm('离开将丢弃本次修改，确定继续？')
@@ -186,11 +194,12 @@ function append(text) {
   mark()
 }
 async function previewConfig(format) {
-  const result = await api('preview', { ...state.draft, format })
+  const result = await api('preview', { ...state.draft, format, sb: state.sb })
   preview = result
   dialog(
     '预览配置',
     `<div class="row"><select aria-label="预览格式" id="format">${choices(formats, format)}</select>
+    ${format === 'singbox' ? sbSelect('previewSb', state.sb) : ''}
     <small>合并去重后 ${result.count} 个节点</small></div>
     ${result.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join('')}
     <pre>${esc(result.output)}</pre>`,
@@ -202,7 +211,15 @@ async function act(action, arg) {
   const p = state.draft
   const g = p?.groups[arg]
   const item = get(arg)
+  if (action.startsWith('set'))
+    return setAction(action, item, api, (row) => {
+      upsert(row)
+      show()
+    })
   switch (action) {
+    case 'bind':
+      append(['RULE-SET', $('#bindSet').value, $('#bindTarget').value].join(','))
+      break
     case 'logout':
       if (allowed()) {
         await api('logout')
@@ -282,9 +299,12 @@ async function act(action, arg) {
       break
     }
     case 'copy': {
-      await api('preview', { ...p, format: arg === 'auto' ? 'clash' : arg })
+      await api('preview', { ...p, format: arg === 'auto' ? 'clash' : arg, sb: state.sb })
       const { path } = await api('link', { id: p.id })
-      await copy(location.origin + path + (arg === 'auto' ? '' : '?format=' + arg))
+      const url = new URL(path, location.origin)
+      if (arg !== 'auto') url.searchParams.set('format', arg)
+      if (['auto', 'singbox'].includes(arg) && state.sb !== 'auto') url.searchParams.set('sb', state.sb)
+      await copy(url.href)
       break
     }
     case 'add':
@@ -398,9 +418,19 @@ async function act(action, arg) {
       notify('追加 ' + text.split('\n').length + ' 条，跳过 ' + skipped + ' 项')
       break
     }
-    case 'preview':
-      await previewConfig('clash')
+    case 'preview': {
+      const used = p.rules
+        .split('\n')
+        .map((x) => x.split(',').map((y) => y.trim()))
+        .filter((x) => x[0].toUpperCase() === 'RULE-SET')
+        .map((x) => x[1])
+      const only = state.items.filter(
+        (i) => i.kind === 'ruleset' && i.behavior === 'sing-only' && used.includes(i.name)
+      )
+      if (only.some((i) => i.minimum === 5) && state.sb === 'auto') state.sb = '1.14'
+      await previewConfig(only.length ? 'singbox' : 'clash')
       break
+    }
     case 'copyOutput':
       await copy(preview.output)
       break
@@ -488,8 +518,11 @@ document.addEventListener('change', async (e) => {
       if ($('#sourceName') && !$('#sourceName').value)
         $('#sourceName').value = f.name.replace(/\.[^.]+$/, '')
     }
-    if (el.id === 'format') {
-      const format = el.value
+    if (el.id === 'setUpload' && el.files[0]) await fileChanged(el.files[0])
+    if (el.id === 'setFormat') toggleFormat()
+    if (el.id === 'linkSb' || el.id === 'previewSb') state.sb = el.value
+    if (el.id === 'format' || el.id === 'previewSb') {
+      const format = $('#format').value
       $('#modal pre').textContent = '正在生成…'
       try {
         await previewConfig(format)

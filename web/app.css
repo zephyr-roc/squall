@@ -1027,3 +1027,107 @@ input[type='checkbox'] {
 #modal .body:has(#ruleSource) textarea {
   min-height: 140px;
 }
+
+[hidden] {
+  display: none !important;
+}
+.setHead,
+.setRow {
+  padding: 20px 24px;
+  gap: 16px;
+}
+.setHead {
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+}
+.setRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(210px, 1fr) auto;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.setRow small {
+  display: block;
+  margin-top: 6px;
+}
+.setRow .identity {
+  width: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.setRow .tools {
+  justify-content: flex-end;
+}
+.setRow .badge {
+  white-space: nowrap;
+}
+.bind,
+.versionBar,
+.version {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bind,
+.versionBar {
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.bind {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  justify-content: space-between;
+}
+.bind select {
+  flex: 1;
+  min-width: 0;
+}
+.version {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.version select {
+  width: auto;
+  min-width: 138px;
+}
+#setVersion small {
+  display: block;
+  margin-top: 10px;
+}
+@media (max-width: 900px) {
+  .setRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .setRow .tools {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 680px) {
+  .setRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .setHead,
+  .setRow {
+    padding: 16px;
+    flex-wrap: wrap;
+  }
+  .setRow .tools {
+    justify-content: flex-start;
+  }
+  .bind select {
+    flex-basis: 40%;
+  }
+  .bind button {
+    width: 100%;
+  }
+}
+@media (max-width: 520px) {
+  nav button svg {
+    display: none;
+  }
+  #modal .row:has(#format) {
+    flex-wrap: wrap;
+  }
+}
