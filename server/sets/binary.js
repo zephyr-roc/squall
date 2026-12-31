@@ -112,7 +112,7 @@ const set = (a, i) => {
 const words = (n) => Math.ceil(n / 64)
 const reverse = (s) => Array.from(s).reverse().join('')
 
-export function writeTrie(w, keys, mrs = false) {
+export function writeTrie(w, keys, mrs = false, legacy = false) {
   const sorted = Array.from(new Set(keys), (s) => Buffer.from(reverse(s))).sort(Buffer.compare)
   const bound = sorted.reduce((a, b) => a + b.length, 1)
   valid(bound <= MAX_BYTES && sorted.length > 0)
@@ -147,7 +147,7 @@ export function writeTrie(w, keys, mrs = false) {
     }
     ranges = next
   }
-  w.byte(mrs ? 1 : 0)
+  w.byte(mrs || legacy ? 1 : 0)
   for (const [buf, n] of [
     [leaves, words(lastLeaf + 1)],
     [shape, words(nodes + edges)],
@@ -160,7 +160,9 @@ export function writeTrie(w, keys, mrs = false) {
 }
 
 export function readTrie(r, mrs = false) {
-  valid(r.byte() === (mrs ? 1 : 0))
+  const header = r.byte()
+  // Old sing-box matchers use 1 with variable-length counts. MRS uses fixed counts.
+  valid(header === 1 || (!mrs && header === 0))
   const leaves = r.take(r.len(mrs) * 8),
     shape = r.take(r.len(mrs) * 8),
     labels = r.take(r.len(mrs))

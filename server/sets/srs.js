@@ -70,7 +70,8 @@ export function generation(minor) {
 export function minorFor(value, ua = '') {
   if (!value || value === 'auto') {
     const match = /sing[-_ ]?box[ /_-]+1\.(\d+)\b/i.exec(ua || '')
-    return match ? Math.max(8, Math.min(15, +match[1])) : 13
+    check(!match || +match[1] >= 8, 'sing-box 规则集需要 1.8 或更高版本')
+    return match ? Math.min(15, +match[1]) : 13
   }
   const m = /^1\.(8|9|1[0-5])(?:\.\d+(?:-[\w.-]+)?)?$/.exec(value)
   check(m, 'sing-box 版本范围为 1.8–1.15')
@@ -162,24 +163,44 @@ export function inspect(rules) {
   return { minimum, count, adguard }
 }
 function domains(keys) {
+  const legacy = []
   const exact = new Set(),
     suffix = new Set()
   for (const key of keys) {
     if (key.startsWith('\n')) suffix.add(key.slice(1))
     else if (key.startsWith('\r.')) suffix.add(key.slice(1))
-    else {
-      valid(!key.startsWith('\r'))
-      exact.add(key)
-    }
+    else if (key.startsWith('\r')) {
+      // 1.8 matched a literal suffix even without a DNS label boundary.
+      valid(key.length > 1)
+      legacy.push(key.slice(1).replace(/[.*+?^$()|[\]\\{}]/g, '\\$&') + '$')
+    } else exact.add(key)
   }
   for (const name of exact) {
     if (suffix.delete('.' + name)) suffix.add(name)
     if (suffix.has(name)) exact.delete(name)
   }
   return {
+    ...(legacy.length ? { domain_regex: legacy } : {}),
     ...(exact.size ? { domain: [...exact] } : {}),
     ...(suffix.size ? { domain_suffix: [...suffix] } : {}),
   }
+}
+// 1.8 source rules require two entries to express the modern inclusive suffix.
+export function legacySource(rows) {
+  return rows.map((row) => {
+    if (row.type === 'logical') return { ...row, rules: legacySource(row.rules) }
+    if (!row.domain_suffix) return row
+    const exact = new Set(row.domain ? list(row.domain) : [])
+    const suffix = new Set()
+    for (const name of list(row.domain_suffix)) {
+      if (name.startsWith('.')) suffix.add(name)
+      else {
+        exact.add(name)
+        suffix.add('.' + name)
+      }
+    }
+    return { ...row, ...(exact.size ? { domain: [...exact] } : {}), domain_suffix: [...suffix] }
+  })
 }
 function domainKeys(rule, version) {
   const keys = new Set(rule.domain ? list(rule.domain) : [])
@@ -228,7 +249,15 @@ export function readSRS(input) {
         const k = fields[id]
         switch (id) {
           case 2:
-            Object.assign(row, domains(readTrie(r)))
+            {
+              const decoded = domains(readTrie(r))
+              if (row.domain_regex)
+                decoded.domain_regex = [...row.domain_regex, ...(decoded.domain_regex || [])]
+              Object.assign(row, decoded)
+            }
+            break
+          case 4:
+            row[k] = [...(row[k] || []), ...r.many(() => r.string())]
             break
           case 5:
           case 6:
@@ -294,7 +323,7 @@ export function writeSRS(rules, version) {
           const value = row[key]
           if (id === 2 && (value || row.domain_suffix)) {
             w.byte(2)
-            writeTrie(w, domainKeys(row, version))
+            writeTrie(w, domainKeys(row, version), false, version === 1)
             continue
           }
           if (value === undefined || value === false) continue

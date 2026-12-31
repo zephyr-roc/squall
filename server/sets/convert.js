@@ -4,7 +4,7 @@ import { parse } from 'yaml'
 import { check, Problem } from '../errors.js'
 import { address, MAX_ITEMS, MAX_BYTES } from './binary.js'
 import { readMRS, writeMRS } from './mrs.js'
-import { generation, inspect, list, readSRS, writeSRS } from './srs.js'
+import { generation, inspect, legacySource, list, readSRS, writeSRS } from './srs.js'
 
 const names = new Map(
   Object.entries({
@@ -266,7 +266,7 @@ export async function exportSet(set, format, minor = 13, policy) {
       ext = 'srs'
     } else {
       check(!set.adguard, 'AdGuard 内部匹配器请导出 SRS')
-      data = JSON.stringify({ version, rules })
+      data = JSON.stringify({ version, rules: minor === 8 ? legacySource(rules) : rules })
       ext = 'json'
       mime = 'application/json'
     }
