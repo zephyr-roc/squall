@@ -1,0 +1,51 @@
+name: Check Squall
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Generate examples from synthetic subscriptions
+        run: node tests/export.js "$RUNNER_TEMP"
+      - name: Fetch official config validators and verify their release digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch_asset() {
+            local repo="$1" tag="$2" name="$3" dest="$4" digest
+            digest=$(gh api "repos/$repo/releases/tags/$tag" --jq ".assets[] | select(.name == \"$name\") | .digest")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            curl -fsSL --retry 3 "https://github.com/$repo/releases/download/$tag/$name" -o "$dest"
+            echo "${digest#sha256:}  $dest" | sha256sum -c -
+          }
+          fetch_asset MetaCubeX/mihomo v1.19.34 mihomo-linux-amd64-compatible-v1.19.34.gz mihomo.gz
+          fetch_asset SagerNet/sing-box v1.13.12 sing-box-1.13.12-linux-amd64.tar.gz sing-box.tgz
+          gzip -d mihomo.gz
+          chmod +x mihomo
+          tar xzf sing-box.tgz --strip-components=1 sing-box-1.13.12-linux-amd64/sing-box
+      - name: Check Mihomo YAML
+        run: '"$RUNNER_TEMP/mihomo" -t -d "$RUNNER_TEMP" -f "$RUNNER_TEMP/clash.yaml"'
+      - name: Check sing-box JSON
+        if: success() || failure()
+        run: '"$RUNNER_TEMP/sing-box" check -c "$RUNNER_TEMP/singbox.json"'
