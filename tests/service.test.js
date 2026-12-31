@@ -214,3 +214,119 @@ test('official Makers SDK sends the expected Data API requests to both cloud rou
   assert.equal(calls.filter((name) => name === 'squall_write').length, 2)
   assert.ok(calls.includes('squall_read'))
 })
+
+test('rule links, profile references, user agent selection, binary re-upload and revocation', async () => {
+  const data = {
+    name: '影音规则',
+    type: 'file',
+    input: 'DOMAIN-SUFFIX,secret.example.org\nDOMAIN,video.example.net',
+  }
+  const set = await api('setSave', data)
+  assert.equal((await post('setSave', data)).status, 409)
+  assert.equal(set.count, 2)
+  const mrs = await api('setExport', { id: set.id, format: 'mrs' })
+  assert.equal(mrs.ext, 'mrs')
+  assert.equal((await call(mrs.path)).status, 200)
+  const binary = await api('setSave', { name: '副本', type: 'file', binary: true, input: mrs.base64 })
+  assert.equal(binary.format, 'MRS · domain')
+  assert.equal((await api('setInput', binary)).input, mrs.base64)
+  const items = JSON.stringify((await api('list')).items.filter((i) => i.kind === 'ruleset'))
+  assert.doesNotMatch(items, /token|secret.example.org|"rules":|"input":/)
+  const source = await api('source', { name: '测试', type: 'manual', input: uris[0] })
+  const p = await api('profile', {
+    name: '绑定',
+    fallback: 'DIRECT',
+    groups: [{ name: '视频', mode: 'select', picks: [{ id: source.id }] }],
+    rules: 'RULE-SET,影音规则,视频\nDOMAIN,ads.example,REJECT',
+  })
+  const { path } = await api('link', p)
+  const clash = parse(await (await call(path)).text())
+  assert.equal(clash['rule-providers']['影音规则'].url, base + mrs.path)
+  assert.equal((await post('remove', set)).status, 409)
+  for (const [minor, gen] of [
+    [8, 1],
+    [10, 2],
+    [11, 3],
+    [12, 3],
+    [13, 4],
+    [14, 5],
+    [15, 5],
+  ]) {
+    const config = await (
+      await call(path, { headers: { 'user-agent': 'sing-box/1.' + minor + '.1' } })
+    ).json()
+    const rule = config.route.rule_set[0]
+    assert.ok(rule.url.endsWith('format=srs&sb=1.' + minor))
+    assert.equal(Boolean(rule.http_client), minor >= 14)
+    assert.equal(Boolean(rule.download_detour), minor < 14)
+    assert.equal(config.route.rules[1].action, minor < 11 ? undefined : 'reject')
+    assert.equal(
+      config.outbounds.some((o) => o.type === 'block'),
+      minor < 11
+    )
+    assert.equal(config.dns.servers[0].type, minor < 12 ? undefined : 'local')
+    const result = await call(rule.url.slice(base.length))
+    assert.equal(Buffer.from(await result.arrayBuffer())[3], gen)
+  }
+  const rotated = await api('setPublish', { ...set, change: 'rotate' })
+  assert.equal((await call(mrs.path)).status, 404)
+  const fresh = (await api('setExport', { id: set.id, format: 'srs', linkOnly: true, sb: 'auto' })).path
+  assert.equal(
+    Buffer.from(
+      await (await call(fresh, { headers: { 'user-agent': 'sing-box/1.10.7' } })).arrayBuffer()
+    )[3],
+    2
+  )
+  const paused = await api('setPublish', { ...rotated, change: 'pause' })
+  assert.equal((await call(fresh)).status, 404)
+  assert.equal((await call(path)).status, 400)
+  const resumed = await api('setPublish', { ...paused, change: 'resume' })
+  assert.equal((await call(path)).status, 200)
+  for (const item of [p, resumed, binary, source]) await api('remove', item)
+})
+
+test('scheduled and pull-through updates preserve a working rule set on failure or format drift', async (t) => {
+  const start = Date.now()
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  requests = 0
+  upstream = Buffer.from('+.first.example.org')
+  const item = await api('setSave', {
+    name: '同步',
+    type: 'remote',
+    input: 'https://example.org/list',
+    ttl: 5,
+  })
+  const { path } = await api('setExport', { id: item.id, format: 'text', linkOnly: true })
+  const pull = async () => await (await call(path)).text()
+  assert.match(await pull(), /first/)
+  assert.equal(requests, 1)
+  assert.equal((await call('/api/sync')).status, 405)
+  now += 301000
+  upstream = Buffer.from('+.second.example.org')
+  const tick = () => call('/api/sync', { method: 'POST' })
+  assert.equal((await tick()).status, 204)
+  assert.match(await pull(), /second/)
+  assert.equal(requests, 2)
+  now += 301000
+  assert.equal((await tick()).status, 204)
+  assert.equal(requests, 2, 'shared Postgres schedule claim')
+  upstream = Buffer.from('SRS\x03invalid')
+  const response = await call(path)
+  assert.equal(response.headers.get('x-squall-stale'), 'true')
+  assert.match(await response.text(), /second/)
+  assert.match(await pull(), /second/)
+  assert.equal(requests, 3)
+  now += 301000
+  upstream = Buffer.from('192.0.2.0/24')
+  assert.match(await pull(), /second/)
+  assert.equal(requests, 4)
+  now += 301000
+  upstream = Buffer.from('+.third.example.org')
+  assert.match(await pull(), /third/)
+  assert.equal(requests, 5)
+  upstream = null
+  now += 3 * 86400000
+  assert.equal((await call(path)).status, 503)
+  assert.equal((await call(path)).status, 503)
+})

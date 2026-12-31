@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { check } from '../errors.js'
 import ipaddr from 'ipaddr.js'
 
@@ -7,7 +8,8 @@ export const valid = (ok) => check(ok, '规则集损坏、超限或包含未知�
 const utf8 = new TextDecoder('utf-8', { fatal: true })
 export class Reader {
   pos = 0
-  remaining = MAX_ITEMS
+  // One legacy inclusive domain requires two keys, plus the enclosing rule.
+  remaining = 2 * MAX_ITEMS + 1024
   constructor(buf) {
     this.buf = buf
   }
@@ -199,7 +201,7 @@ export function readTrie(r, mrs = false) {
 
 export function address(s) {
   const [ip, bits, ...rest] = s.split('/')
-  valid(!rest.length && !ip.includes('%') && ipaddr.isValid(ip))
+  valid(!rest.length && !ip.includes('%') && isIP(ip) !== 0)
   const data = Buffer.from(ipaddr.parse(ip).toByteArray())
   const width = data.length * 8,
     prefix = bits === undefined ? width : Number(bits)

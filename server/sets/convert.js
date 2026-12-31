@@ -47,7 +47,7 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 function domain(value) {
   check(!/[\s,:*?#@\\\/%|!^$]/.test(value) && !value.startsWith('.'), '域名或通配符无效')
   const name = domainToASCII(value)
-  check(name && !name.includes('..') && name.length <= 253, '域名无效')
+  check(name && !name.includes('..') && name.length <= 253 && !/[<>"']/.test(name), '域名无效')
   return name
 }
 function textRules(rows, behavior) {
@@ -69,7 +69,9 @@ function textRules(rows, behavior) {
         if (behavior === 'ipcidr' || isIP(v.split('/')[0])) op = v.includes(':') ? 'IP-CIDR6' : 'IP-CIDR'
         else if (v.includes('*')) {
           check(!v.startsWith('+.') && !v.startsWith('.'), '不支持多层混合通配符')
-          const labels = v.split('.').map((s) => (s === '*' ? '[^.]+' : esc(domain(s))))
+          const labels = v
+            .split('.')
+            .map((s) => (s === '*' ? '[^.]+' : esc(domain(s + '.invalid').slice(0, -8))))
           add('domain_regex', '^' + labels.join('\\.') + '$')
           continue
         } else if (v.startsWith('+.')) {
@@ -278,7 +280,17 @@ export async function exportSet(set, format, minor = 13, policy) {
       ext = 'mrs'
     } else {
       const classic = pairs.map((p) => p.join(','))
-      if (format === 'clash' || format === 'classical') {
+      if (format === 'stash-text') {
+        check(
+          behavior === 'domain' || behavior === 'ipcidr',
+          'Stash 精简文本仅适用于纯域名或纯 IP 规则集'
+        )
+        data = (behavior === 'domain' ? domains : ips).join('\n')
+        ext = 'txt'
+      } else if (format === 'clash' || format === 'classical' || format === 'stash') {
+        if (format === 'stash' && behavior === 'classical') {
+          for (const [op] of pairs) check(basic.has(op), 'Stash 混合规则暂不支持此条件 · ' + op)
+        }
         const rows =
           format === 'classical'
             ? classic

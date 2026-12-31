@@ -1,5 +1,5 @@
 import { check } from '../errors.js'
-import { generation } from './srs.js'
+import { generation, legacySource } from './srs.js'
 
 export function setNames(text) {
   return [
@@ -14,7 +14,7 @@ export function setNames(text) {
 }
 
 export function providers(profile, sources, format, { origin, minor = 13 } = {}) {
-  const names = setNames(profile.rules)
+  const names = ['clash', 'singbox'].includes(format) ? setNames(profile.rules) : []
   const clash = [],
     sing = []
   for (const name of names) {
@@ -63,7 +63,8 @@ export function providers(profile, sources, format, { origin, minor = 13 } = {})
 
 export function singRoute(rules, minor) {
   if (minor >= 11) return rules
-  return rules.map(({ action, ...rule }) =>
+  const source = minor === 8 ? legacySource(rules) : rules
+  return source.map(({ action, ...rule }) =>
     action === 'reject' ? { ...rule, outbound: 'REJECT' } : rule
   )
 }

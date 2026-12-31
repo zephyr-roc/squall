@@ -28,11 +28,15 @@ async function load(s, fetcher, env) {
   const result = await parseSet(bytes)
   return { ...s, ...result, stale: false, lastGood: Date.now() }
 }
-function due(s) {
-  return s.type === 'remote' && s.enabled && Date.now() - s.updated >= (s.stale ? 5 : s.ttl) * 60000
+function due(s, allowance = 0) {
+  return (
+    s.type === 'remote' &&
+    s.enabled &&
+    Date.now() - s.updated + allowance >= (s.stale ? 5 : s.ttl) * 60000
+  )
 }
-async function sync(s, db, fetcher, env, force = false) {
-  if (!force && !due(s)) return s
+async function sync(s, db, fetcher, env, force = false, allowance = 0) {
+  if (!force && !due(s, allowance)) return s
   let next
   try {
     next = await load(s, fetcher, env)
@@ -58,13 +62,15 @@ async function sync(s, db, fetcher, env, force = false) {
 export async function scheduled(request, db, fetcher, env) {
   check(request.method === 'POST', '请求方式不正确', 405)
   if (await db.claim()) {
-    const pending = (await db.read({ kind: 'ruleset', brief: true })).filter(due)
+    // A few seconds' scheduling jitter should not turn a daily interval into two days.
+    const allowance = 60000
+    const pending = (await db.read({ kind: 'ruleset', brief: true })).filter((s) => due(s, allowance))
     const worker = async () => {
       while (pending.length) {
         const item = pending.shift()
         try {
           const s = await db.get(item.id, 'ruleset')
-          await sync(s, db, fetcher, env)
+          await sync(s, db, fetcher, env, false, allowance)
         } catch {
           /* One failed upstream must not stop other refreshes. */
         }

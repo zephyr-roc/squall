@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { writeFileSync, readFileSync } from 'node:fs'
@@ -73,6 +74,13 @@ if (!version) {
     run('sing-box', 'rule-set', 'compile', '--output', path('native.srs'), src)
     const native = await parseSet(readFileSync(path('native.srs')))
     assert.equal(native.count, set.count)
+    if (minor === 8) {
+      // No rule-set match subcommand in 1.8. Compare the entire uncompressed payload.
+      assert.deepEqual(
+        inflateSync(binary.data.subarray(4)),
+        inflateSync(readFileSync(path('native.srs')).subarray(4))
+      )
+    }
     const canonical = async (r) => (await exportSet(r, 'text')).data.split('\n').sort()
     assert.deepEqual(await canonical(native), await canonical(set))
     config.route.rule_set.push({ type: 'local', format: 'binary', tag: set.name, path: file })

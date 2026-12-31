@@ -65,12 +65,14 @@ function exportDialog(s) {
   const items = []
   if (s.behavior !== 'sing-only') {
     items.push(['clash', 'Clash YAML · ' + s.behavior])
-    if (binary) items.push(['mrs', 'Mihomo MRS · ' + s.behavior])
+    if (binary) items.push(['mrs', 'Mihomo / Stash MRS · ' + s.behavior])
     else {
       if (s.domainCount) items.push(['mrs-domain', 'MRS · 仅域名（' + s.domainCount + ' 项）'])
       if (s.ipCount) items.push(['mrs-ipcidr', 'MRS · 仅 IP（' + s.ipCount + ' 项）'])
     }
-    items.push(['classical', 'Clash YAML · classical'], ['text', 'Clash 文本 · classical'])
+    if (s.behavior !== 'classical') items.push(['classical', 'Clash YAML · classical'])
+    items.push(['text', 'Clash 文本 · classical'], ['stash', 'Stash YAML · ' + s.behavior])
+    if (binary) items.push(['stash-text', 'Stash 文本 · ' + s.behavior])
   }
   items.push(['srs', 'sing-box · SRS'])
   if (!s.adguard) items.push(['singbox', 'sing-box · JSON'])
