@@ -32,7 +32,7 @@ export function setPage(sets) {
       <small>${esc(s.format)} · ${s.count.toLocaleString()} 项 · ${s.type === 'remote' ? '每 ' + s.ttl + ' 分钟到期' : '静态文件'}</small>
       </div></div>
       <div><span class="chip">${esc(s.behavior)}</span> <span class="badge">sing-box ≥ ${minimum[s.minimum]}</span>
-      <small class="${s.stale ? 'warn' : ''}">${s.stale ? '同步失败 · 使用旧版' : '最近成功'} ${time(s.lastGood)}</small></div>
+      <small class="${s.stale ? 'warn' : ''}">${s.stale ? '同步失败 · 上次成功' : '最近成功'} ${time(s.lastGood)}</small></div>
       <div class="tools">${s.type === 'remote' ? btn('setSync', '立即同步', 'refresh', 'square', s.id) : ''}
       ${btn('setEdit', '编辑规则集', 'edit', 'square', s.id) + btn('setExport', '转换与链接', 'link', '', s.id) + btn('remove', '删除规则集', 'trash', 'square quiet danger', s.id)}</div>
       </div>`
@@ -91,7 +91,7 @@ function exportDialog(s) {
     <label id="qxLabel">Quantumult X 策略<input id="qxPolicy" value="${esc(s.policy || 'proxy')}" maxlength="64"></label>
     <small id="setWarning" class="warn"></small>
     ${s.hasFlags || s.policy ? '<small>托管的是匹配条件。原策略和 no-resolve 不会随条件自动转换，请在目标客户端设置。</small>' : ''}
-    <div class="row reset"><small>${s.enabled ? '持有链接的人可以读取整个规则集。' : '所有链接已暂停，关联方案也会受到影响。'}</small>
+    <div class="row reset"><small>${s.enabled ? '持有链接的人可更换格式并读取整个规则集。' : '所有链接已暂停，关联方案也会受到影响。'}</small>
     <div class="tools">${btn(s.enabled ? 'setPause' : 'setResume', s.enabled ? '暂停' : '恢复', null, '', s.id) + btn('setRotate', '重置', 'refresh', 'quiet danger', s.id)}</div></div>`,
     btn('setDownload', '下载文件', 'down', '', s.id) +
       (s.enabled ? btn('setCopy', '复制链接', 'copy', 'primary', s.id) : '')

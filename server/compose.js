@@ -70,6 +70,13 @@ export function compose(p, sources, format, context = {}) {
   const rules = parseRules(p.rules, names, p.fallback)
   const unique = new Map(),
     warnings = new Set()
+  if (format === 'clash' || format === 'singbox') {
+    for (const entry of sources.filter((s) => s.kind === 'ruleset')) {
+      if (entry.stale) warnings.add(entry.name + ' 同步失败，请检查规则集的最近成功时间')
+      if (entry.hasFlags || entry.policy)
+        warnings.add(entry.name + ' 只引用匹配条件，原策略和 no-resolve 不随规则集生效')
+    }
+  }
   const groups = p.groups.map((g) => {
     const members = new Set()
     check(new Set(g.picks.map((k) => k.id)).size === g.picks.length, '同一策略组不能重复选择来源')

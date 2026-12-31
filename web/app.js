@@ -194,18 +194,36 @@ function append(text) {
   mark()
 }
 async function previewConfig(format) {
-  const result = await api('preview', { ...state.draft, format, sb: state.sb })
-  preview = result
+  preview = null
+  if ($('#linkSb')) $('#linkSb').value = state.sb
   dialog(
     '预览配置',
     `<div class="row"><select aria-label="预览格式" id="format">${choices(formats, format)}</select>
     ${format === 'singbox' ? sbSelect('previewSb', state.sb) : ''}
-    <small>合并去重后 ${result.count} 个节点</small></div>
-    ${result.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join('')}
-    <pre>${esc(result.output)}</pre>`,
+    <small id="previewCount"></small></div>
+    <div id="previewWarnings"></div>
+    <pre>正在生成…</pre>`,
     btn('copyOutput', '复制内容', 'copy') + btn('download', '下载配置', 'down', 'primary'),
     'wide'
   )
+  const output = $('#modal pre')
+  const actions = $$('#modal .foot button')
+  actions.forEach((b) => (b.disabled = true))
+  try {
+    const result = await api('preview', { ...state.draft, format, sb: state.sb })
+    if (!output.isConnected) return
+    preview = result
+    $('#previewCount').textContent = '合并去重后 ' + result.count + ' 个节点'
+    $('#previewWarnings').innerHTML = result.warnings
+      .map((w) => `<p class="warn">${esc(w)}</p>`)
+      .join('')
+    output.textContent = result.output
+    actions.forEach((b) => (b.disabled = false))
+  } catch (e) {
+    if (!output.isConnected) return
+    output.hidden = true
+    throw e
+  }
 }
 async function act(action, arg) {
   const p = state.draft
@@ -522,15 +540,7 @@ document.addEventListener('change', async (e) => {
     if (el.id === 'setFormat') toggleFormat()
     if (el.id === 'linkSb' || el.id === 'previewSb') state.sb = el.value
     if (el.id === 'format' || el.id === 'previewSb') {
-      const format = $('#format').value
-      $('#modal pre').textContent = '正在生成…'
-      try {
-        await previewConfig(format)
-      } catch (e) {
-        $$('#modal .foot button').forEach((b) => (b.disabled = true))
-        $('#modal pre').textContent = ''
-        throw e
-      }
+      await previewConfig($('#format').value)
     }
     if (el.dataset.source) {
       const src = get(el.dataset.source)
