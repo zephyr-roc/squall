@@ -1,7 +1,7 @@
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { parseNodes, hash } from './nodes.js'
-import { importRules } from './rules.js'
+import { importRules, sourceRules } from './rules.js'
 import { store } from './store.js'
 import { download } from './upstream.js'
 import { check, Problem } from './errors.js'
@@ -113,7 +113,7 @@ async function admin(request, url, action, env, rpc, fetcher, local) {
   check(!origin || origin === url.origin, '跨站请求已阻止', 403)
   check(request.method === 'POST' && request.headers.get('x-squall') === '1', '请求方式不正确', 405)
   const name = local ? 'squall' : '__Host-squall'
-  const biscuit = (value, ttl) =>
+  const sessionCookie = (value, ttl) =>
     name +
     '=' +
     value +
@@ -126,7 +126,10 @@ async function admin(request, url, action, env, rpc, fetcher, local) {
     if (login) check(typeof body.key === 'string' && equal(body.key, secret), '管理密钥错误', 401)
     const expires = Date.now() + 43200000
     const value = login ? expires + '.' + sign(expires, secret) : ''
-    return Response.json({ ok: true }, { headers: { 'set-cookie': biscuit(value, login ? 43200 : 0) } })
+    return Response.json(
+      { ok: true },
+      { headers: { 'set-cookie': sessionCookie(value, login ? 43200 : 0) } }
+    )
   }
   const cookie =
     request.headers
@@ -153,6 +156,11 @@ async function admin(request, url, action, env, rpc, fetcher, local) {
       const item = await db.get(id.parse(body.id), 'source')
       check(item.type === 'remote', '此来源没有上游')
       return Response.json(view(await db.save(await update(item, fetcher, env), 'source')))
+    }
+    case 'sourceRules': {
+      const src = await db.get(id.parse(body.id), 'source')
+      const raw = src.type === 'remote' ? await fetcher(src, env) : src.input
+      return Response.json(sourceRules(raw))
     }
     case 'rules':
       return Response.json(importRules(body.raw, label.parse(body.target)))

@@ -36,7 +36,9 @@ export function makers(env) {
   return async (fn, q) => {
     const { data, error } = await db.rpc(fn, { q })
     check(!error && data != null, 'PostgreSQL 请求失败，请检查数据库绑定与迁移脚本', 503)
-    return data
+    // Makers wraps scalar RPC results in a one-element array. Reads already
+    // return JSON arrays, while a write returns one status string.
+    return fn === 'squall_write' ? data[0] : data
   }
 }
 

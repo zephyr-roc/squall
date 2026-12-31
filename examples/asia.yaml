@@ -1,0 +1,23 @@
+# 演示配置。所有域名与凭据均为虚构，无法用于真实连接。
+proxies:
+  - name: 香港 01
+    type: trojan
+    server: hk.example.org
+    port: 443
+    password: demo-only
+    sni: hk.example.org
+  - name: 东京 01
+    type: ss
+    server: tokyo.example.org
+    port: 8388
+    cipher: aes-256-gcm
+    password: demo-only
+proxy-groups:
+  - name: 视频
+    type: select
+    proxies: [香港 01, 东京 01]
+rules:
+  - DOMAIN-SUFFIX,video.example.org,视频
+  - DOMAIN,ads.example.org,REJECT
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - MATCH,DIRECT

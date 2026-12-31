@@ -23,6 +23,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Read public sample subscriptions over HTTPS
+        if: github.event_name == 'push' && !github.event.repository.private
+        run: node tests/upstream.js
       - name: Generate examples from synthetic subscriptions
         run: node tests/export.js "$RUNNER_TEMP"
       - name: Fetch official config validators and verify their release digests

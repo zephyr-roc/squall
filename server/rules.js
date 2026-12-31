@@ -1,7 +1,7 @@
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
 import { check, Problem } from './errors.js'
-import { readConfig } from './nodes.js'
+import { MAX_SOURCE, readConfig } from './nodes.js'
 
 const mapping = new Map([
   ['DOMAIN', 'domain'],
@@ -68,8 +68,49 @@ export function parseRules(text, groups, fallback) {
   return { clash, sing }
 }
 
-// Only flatten single-condition route rules. Splitting an AND expression would broaden its scope.
+// Return conditions only. Never send the remote URL or any of its proxies with a rules preview.
+export function sourceRules(raw) {
+  const doc = readConfig(raw)
+  const rows = doc?.rules || doc?.route?.rules
+  check(Array.isArray(rows) && rows.length <= 5000, '这个来源没有内联分流规则，或超过 5000 条')
+  const groups = new Map()
+  let skipped = 0,
+    size = 0,
+    count = 0
+  for (const row of rows) {
+    const label =
+      typeof row === 'string'
+        ? row.split(',')[2]?.trim()
+        : row?.action === 'reject'
+          ? 'REJECT'
+          : row?.outbound
+    if (typeof label !== 'string' || !label || label.length > 180 || /[,\r\n]/.test(label)) {
+      skipped++
+      continue
+    }
+    const lines = groups.get(label) || []
+    let result
+    try {
+      result = convert([row], label)
+    } catch {
+      skipped++
+      continue
+    }
+    size += Buffer.byteLength(result.text)
+    count += result.text.split('\n').length
+    check(count <= 5000 && size <= MAX_SOURCE, '展开后规则过多')
+    lines.push(result.text)
+    groups.set(label, lines)
+  }
+  check(groups.size, '这个来源没有可导入的兼容规则')
+  return { groups: Array.from(groups, ([name, lines]) => ({ name, text: lines.join('\n') })), skipped }
+}
+
 export function importRules(raw, target) {
+  check(
+    typeof raw === 'string' && raw.trim() && Buffer.byteLength(raw) <= MAX_SOURCE,
+    '规则为空或超过 2 MiB'
+  )
   const doc =
     /^\s*(?:rules:|payload:|\{|\[|- )/m.test(raw) || /^route:/m.test(raw) ? readConfig(raw) : null
   const rows = doc?.rules || doc?.payload || doc?.route?.rules || doc || raw.split('\n')
@@ -77,6 +118,11 @@ export function importRules(raw, target) {
     Array.isArray(rows) && rows.length <= 5000,
     '请导入规则列表、Clash rules / payload 或 sing-box route.rules'
   )
+  return convert(rows, target)
+}
+
+// Only flatten single-condition route rules. Splitting an AND expression would broaden its scope.
+function convert(rows, target) {
   const lines = []
   let skipped = 0
   for (const row of rows) {

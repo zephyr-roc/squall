@@ -143,3 +143,33 @@ test('only public HTTPS hosts are accepted including on redirects', () => {
   assert.throws(() => safeURL('https://evilexample.org', 'example.org'))
   assert.equal(safeURL('https://example.org', 'example.org').hostname, 'example.org')
 })
+
+test('extract per-policy rules from upstream configs without including nodes', async () => {
+  const { sourceRules } = await import('../server/rules.js')
+  const clash = sourceRules(
+    'proxies: [{name: private}]\nrules:\n  - DOMAIN,a.org,HK\n  - MATCH,HK\n  - DOMAIN-SUFFIX,b.org,DIRECT\n  - GEOIP,CN,DIRECT'
+  )
+  assert.deepEqual(clash, {
+    groups: [
+      { name: 'HK', text: 'DOMAIN,a.org,HK' },
+      { name: 'DIRECT', text: 'DOMAIN-SUFFIX,b.org,DIRECT' },
+    ],
+    skipped: 2,
+  })
+  const sing = sourceRules(
+    JSON.stringify({
+      route: {
+        rules: [
+          { domain: ['example.net', 'example.com'], outbound: 'us' },
+          { action: 'reject', port: [3000] },
+        ],
+      },
+    })
+  )
+  assert.equal(sing.groups.length, 2)
+  assert.equal(
+    importRules(sing.groups[0].text, '新组').text,
+    'DOMAIN,example.net,新组\nDOMAIN,example.com,新组'
+  )
+  assert.equal(sing.groups[1].text, 'DST-PORT,3000,REJECT')
+})

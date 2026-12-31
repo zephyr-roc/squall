@@ -1014,3 +1014,16 @@ input[type='checkbox'] {
     grid-template-columns: 1fr 1fr;
   }
 }
+#ruleSource {
+  min-width: 0;
+  flex: 1;
+}
+#policies:empty {
+  display: none;
+}
+#modal .body:has(#ruleSource) {
+  gap: 12px;
+}
+#modal .body:has(#ruleSource) textarea {
+  min-height: 140px;
+}

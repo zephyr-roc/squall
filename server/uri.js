@@ -39,7 +39,9 @@ export function fromURI(line) {
   }
   const u = new URL(line)
   const type = u.protocol === 'hy2:' ? 'hysteria2' : u.protocol.slice(0, -1)
+  check(['ss', 'vless', 'trojan', 'hysteria2', 'tuic'].includes(type), '不支持的 URI 协议')
   const q = (key) => u.searchParams.get(key) || undefined
+  check(!q('security') || ['tls', 'reality', 'none'].includes(q('security')), '不支持此安全选项')
   check(
     !q('plugin') && !q('mport') && (!q('encryption') || q('encryption') === 'none'),
     '不支持扩展插件或多端口'

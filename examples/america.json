@@ -1,0 +1,19 @@
+{
+  "outbounds": [
+    {
+      "type": "vless",
+      "tag": "西雅图 01",
+      "server": "seattle.example.org",
+      "server_port": 443,
+      "uuid": "00000000-0000-4000-8000-000000000001",
+      "tls": { "enabled": true, "server_name": "seattle.example.org" }
+    },
+    { "type": "direct", "tag": "DIRECT" }
+  ],
+  "route": {
+    "rules": [
+      { "domain_suffix": ["work.example.org"], "action": "route", "outbound": "西雅图 01" }
+    ],
+    "final": "DIRECT"
+  }
+}

@@ -17,6 +17,7 @@ const cancel = btn('close', '取消')
 let source,
   picking,
   preview,
+  policyGroups,
   sending = false
 async function api(action, data = {}) {
   const res = await fetch('/api/' + action, {
@@ -161,6 +162,7 @@ function pool() {
     .join('')
 }
 function ruleImport() {
+  policyGroups = []
   const targets = [...state.draft.groups.map((g) => g.name), 'DIRECT', 'REJECT']
   dialog(
     '导入分流规则',
@@ -168,7 +170,10 @@ function ruleImport() {
       targets.map((k) => [k, k]),
       $('#target').value
     )}</select></label>
-    <input id="file" type="file" accept=".yaml,.yml,.json,.txt,.list,.conf">
+    <div class="row"><select id="ruleSource" aria-label="从订阅源提取规则">${choices(sources().map((s) => [s.id, s.name]))}</select>
+    ${btn('extract', '读取来源规则', 'cloud')}</div>
+    <div id="policies"></div>
+    <label>或使用规则文件<input id="file" type="file" accept=".yaml,.yml,.json,.txt,.list,.conf"></label>
     <textarea id="input" spellcheck="false" placeholder="域名 / CIDR 列表、Clash rules 或 payload、sing-box route.rules"></textarea>
     <small>追加到末尾，忽略原有目标、兜底与不支持的条件。导入后请检查顺序。</small>`,
     cancel + btn('addRules', '追加规则', 'plus', 'primary')
@@ -374,6 +379,18 @@ async function act(action, arg) {
     case 'import':
       ruleImport()
       break
+    case 'extract': {
+      if ($('#input').value && !confirm('用来源规则替换当前导入框中的内容？')) break
+      const result = await api('sourceRules', { id: $('#ruleSource').value })
+      if (!modal.open) break
+      policyGroups = result.groups
+      $('#policies').innerHTML =
+        `<label>选择原策略<select id="policy">${choices(policyGroups.map((g, i) => [String(i), g.name + ' · ' + g.text.split('\n').length + ' 条']))}</select></label>
+        <small>已跳过 ${result.skipped} 条兜底或不兼容规则。这是一份快照，不会自动更新。</small>`
+      $('#input').value = policyGroups[0].text
+      $('#file').value = ''
+      break
+    }
     case 'addRules': {
       const { text, skipped } = await api('rules', { raw: $('#input').value, target: $('#to').value })
       append(text)
@@ -436,10 +453,38 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   const el = e.target
   try {
+    if (el.dataset.field === 'name') {
+      const old = el.defaultValue.trim(),
+        name = el.value.trim()
+      const p = state.draft
+      if (
+        old &&
+        name &&
+        old !== name &&
+        !['DIRECT', 'REJECT'].includes(old) &&
+        !p.groups.some((g) => g.name.trim() === old)
+      ) {
+        p.rules = p.rules
+          .split('\n')
+          .map((line) => {
+            const parts = line.split(',')
+            if (!line.trimStart().startsWith('#') && parts[2]?.trim() === old) parts[2] = name
+            return parts.join(',')
+          })
+          .join('\n')
+      }
+      el.defaultValue = el.value
+    }
+    if (el.id === 'policy') $('#input').value = policyGroups[Number(el.value)].text
+    if (el.id === 'ruleSource') {
+      if ($('#policy')) $('#input').value = ''
+      $('#policies').replaceChildren()
+    }
     if (el.id === 'file' && el.files[0]) {
       const f = el.files[0]
       if (f.size > 2 * 1024 * 1024) throw Error('文件超过 2 MiB')
       $('#input').value = await f.text()
+      $('#policies')?.replaceChildren()
       if ($('#sourceName') && !$('#sourceName').value)
         $('#sourceName').value = f.name.replace(/\.[^.]+$/, '')
     }

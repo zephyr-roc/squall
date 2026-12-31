@@ -162,3 +162,55 @@ test('cache TTL, credential rotation, stale fallback, backoff and hard expiry', 
   clock.mock.mockImplementation(() => time + 4 * 86400000)
   assert.equal((await call(path)).status, 503)
 })
+
+test('official Makers SDK sends the expected Data API requests to both cloud routes', async (t) => {
+  const { onRequest: admin } = await import('../cloud-functions/api/[action].js')
+  const { onRequest: feed } = await import('../cloud-functions/sub/[token].js')
+  const config = {
+    ...env,
+    MY_PG_URL: 'https://tenant.example.org/rest/v1',
+    MY_PG_SECRET_KEY: 'sk_' + key(),
+  }
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const req = new Request(input, options)
+    assert.equal(req.headers.get('apikey'), config.MY_PG_SECRET_KEY)
+    assert.equal(req.method, 'POST')
+    const { q } = await req.json()
+    const name = new URL(req.url).pathname.split('/').at(-1)
+    assert.equal(req.url, 'https://tenant.example.org/rest/v1/rpc/' + name)
+    calls.push(name)
+    return Response.json(await rpc(name, q))
+  })
+  const make = async (action, body) => {
+    const request = new Request(base + '/api/' + action, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json', 'x-squall': '1' },
+      body: JSON.stringify(body),
+    })
+    const res = await admin({ request, env: config })
+    const data = await res.json()
+    assert.equal(res.status, 200, data.error)
+    return data
+  }
+  const s = await make('source', {
+    name: '示例',
+    type: 'file',
+    input:
+      'proxies:\n  - {type: trojan, name: Tokyo, server: example.org, port: 443, password: example}\nrules:\n  - DOMAIN,example.org,Japan',
+  })
+  const imported = await make('sourceRules', { id: s.id })
+  assert.equal(imported.groups[0].name, 'Japan')
+  const p = await make('profile', {
+    name: '工作',
+    fallback: 'DIRECT',
+    groups: [{ name: 'Japan', mode: 'select', picks: [{ id: s.id }] }],
+    rules: imported.groups[0].text,
+  })
+  const { path } = await make('link', { id: p.id })
+  const res = await feed({ request: new Request(base + path), env: config })
+  assert.equal(res.status, 200)
+  assert.deepEqual(parse(await res.text()).rules, ['DOMAIN,example.org,Japan', 'MATCH,DIRECT'])
+  assert.equal(calls.filter((name) => name === 'squall_write').length, 2)
+  assert.ok(calls.includes('squall_read'))
+})
